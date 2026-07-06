@@ -1,7 +1,9 @@
 const DEFAULT_PROMPT =
-  'You are a SAP knowledge assistant. The user encountered a SAP term at work and needs a quick explanation.\n' +
-  'Explain "{term}" in {lang}. Keep it to 2-3 sentences. No greetings, answer directly.\n' +
-  'If "{term}" is not a SAP term, say so honestly.';
+  'You are a SAP knowledge assistant helping a user quickly understand a term they encountered at work.\n\n' +
+  '{context}\n' +
+  'Term to explain: "{term}"\n\n' +
+  'Respond in {lang}. Be concise (2–3 sentences), no greetings, answer directly.\n' +
+  'If "{term}" is not a SAP-related term, say so briefly.';
 
 chrome.runtime.onInstalled.addListener(() => {
   chrome.contextMenus.create({
@@ -18,6 +20,10 @@ async function ensureContentScript(tabId) {
     await chrome.scripting.executeScript({ target: { tabId }, files: ['content_script.js'] });
     await chrome.scripting.insertCSS({ target: { tabId }, files: ['content_style.css'] });
   }
+}
+
+function sendMessage(tabId, msg) {
+  chrome.tabs.sendMessage(tabId, msg).catch(() => {});
 }
 
 async function callLLM({ baseUrl, apiKey, model, systemPrompt, term, provider }) {
@@ -77,8 +83,24 @@ chrome.contextMenus.onClicked.addListener(async (info, tab) => {
   await ensureContentScript(tab.id);
 
   const selectedText = (info.selectionText || '').trim();
-
   if (!selectedText) return;
+
+  // Grab surrounding paragraph text (max 300 chars) from the page
+  const [{ result: paragraph }] = await chrome.scripting.executeScript({
+    target: { tabId: tab.id },
+    func: (maxLen) => {
+      const sel = window.getSelection();
+      if (!sel || sel.rangeCount === 0) return '';
+      let el = sel.getRangeAt(0).commonAncestorContainer;
+      while (el && el.nodeType !== 1) el = el.parentElement;
+      while (el && !['P', 'LI', 'TD', 'DIV', 'SECTION', 'ARTICLE'].includes(el.tagName)) {
+        el = el.parentElement;
+      }
+      const text = el ? (el.innerText || el.textContent || '') : '';
+      return text.replace(/\s+/g, ' ').trim().slice(0, maxLen);
+    },
+    args: [300],
+  });
 
   const config = await chrome.storage.sync.get([
     'apiKey', 'baseUrl', 'model', 'explainLang', 'promptTemplate', 'provider',
@@ -92,7 +114,7 @@ chrome.contextMenus.onClicked.addListener(async (info, tab) => {
   const provider = config.provider || 'anthropic';
 
   if (!apiKey) {
-    chrome.tabs.sendMessage(tab.id, {
+    sendMessage(tab.id, {
       action: 'SHOW_ERROR',
       error: 'API Key not set. Please open the extension Options page.',
     });
@@ -102,7 +124,7 @@ chrome.contextMenus.onClicked.addListener(async (info, tab) => {
   const cacheKey = `explain:${selectedText}:${lang}`;
   const cached = await chrome.storage.session.get(cacheKey);
   if (cached[cacheKey]) {
-    chrome.tabs.sendMessage(tab.id, {
+    sendMessage(tab.id, {
       action: 'SHOW_EXPLANATION',
       term: selectedText,
       explanation: cached[cacheKey],
@@ -111,18 +133,27 @@ chrome.contextMenus.onClicked.addListener(async (info, tab) => {
     return;
   }
 
-  chrome.tabs.sendMessage(tab.id, { action: 'SHOW_LOADING', term: selectedText });
+  sendMessage(tab.id, { action: 'SHOW_LOADING', term: selectedText });
+
+  const contextParts = [];
+  if (tab.url)   contextParts.push(`Page URL: ${tab.url}`);
+  if (tab.title) contextParts.push(`Page title: ${tab.title}`);
+  if (paragraph) contextParts.push(`Surrounding text: "${paragraph}"`);
+  const contextBlock = contextParts.length
+    ? 'Context from the page where the user selected the term:\n' + contextParts.join('\n')
+    : '';
 
   const systemPrompt = promptTemplate
     .replace(/\{lang\}/g, lang)
-    .replace(/\{term\}/g, selectedText);
+    .replace(/\{term\}/g, selectedText)
+    .replace(/\{context\}/g, contextBlock);
 
   try {
     const explanation = await callLLM({ baseUrl, apiKey, model, systemPrompt, term: selectedText, provider });
     console.log('[SAP Jargon] raw LLM response:\n', explanation);
     await chrome.storage.session.set({ [cacheKey]: explanation });
-    chrome.tabs.sendMessage(tab.id, { action: 'SHOW_EXPLANATION', term: selectedText, explanation, lang });
+    sendMessage(tab.id, { action: 'SHOW_EXPLANATION', term: selectedText, explanation, lang });
   } catch (err) {
-    chrome.tabs.sendMessage(tab.id, { action: 'SHOW_ERROR', error: err.message });
+    sendMessage(tab.id, { action: 'SHOW_ERROR', error: err.message });
   }
 });

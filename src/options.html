@@ -27,6 +27,8 @@
     .preset-btn:hover { background: #ddeaff; }
 
     .field-hint { font-size: 11px; color: #888; margin-top: -12px; margin-bottom: 14px; }
+    .field-warn { font-size: 11px; color: #c05621; background: #fffbf0; border: 1px solid #fbd38d;
+                  border-radius: 5px; padding: 5px 8px; margin-top: -12px; margin-bottom: 14px; display: none; }
   </style>
 </head>
 <body>
@@ -71,6 +73,12 @@
 
   <label data-i18n="optionsPrompt" for="promptTemplate">Prompt template</label>
   <textarea id="promptTemplate"></textarea>
+  <p class="field-hint">
+    Must contain <code>{term}</code> and <code>{lang}</code>.
+    Optional: <code>{context}</code> injects page URL, title, and surrounding paragraph (max 300 chars).
+    <button type="button" id="resetPrompt" style="margin-left:8px;background:none;border:1px solid #ccc;color:#555;padding:2px 8px;border-radius:4px;font-size:11px;cursor:pointer;">Reset to default</button>
+  </p>
+  <p class="field-warn" id="promptWarn">⚠ Prompt is missing <code>{lang}</code> — the explanation language selector will have no effect.</p>
 
   <button id="save" data-i18n="optionsSave">Save</button>
   <span id="status"></span>

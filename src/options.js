@@ -1,7 +1,9 @@
 const DEFAULT_PROMPT =
-  'You are a SAP knowledge assistant. The user encountered a SAP term at work and needs a quick explanation.\n' +
-  'Explain "{term}" in {lang}. Keep it to 2-3 sentences. No greetings, answer directly.\n' +
-  'If "{term}" is not a SAP term, say so honestly.';
+  'You are a SAP knowledge assistant helping a user quickly understand a term they encountered at work.\n\n' +
+  '{context}\n' +
+  'Term to explain: "{term}"\n\n' +
+  'Respond in {lang}. Be concise (2–3 sentences), no greetings, answer directly.\n' +
+  'If "{term}" is not a SAP-related term, say so briefly.';
 
 const PROVIDERS = {
   openai:    { baseUrl: 'https://api.openai.com/v1',    model: 'gpt-4o-mini',                provider: 'openai' },
@@ -27,6 +29,13 @@ async function loadSettings() {
   document.getElementById('provider').value = data.provider || 'anthropic';
   document.getElementById('explainLang').value = data.explainLang || 'English';
   document.getElementById('promptTemplate').value = data.promptTemplate || DEFAULT_PROMPT;
+  checkPrompt();
+}
+
+function checkPrompt() {
+  const val = document.getElementById('promptTemplate').value;
+  const warn = document.getElementById('promptWarn');
+  warn.style.display = val.includes('{lang}') ? 'none' : 'block';
 }
 
 async function saveSettings() {
@@ -57,6 +66,11 @@ document.addEventListener('DOMContentLoaded', () => {
   loadSettings();
 
   document.getElementById('save').addEventListener('click', saveSettings);
+  document.getElementById('promptTemplate').addEventListener('input', checkPrompt);
+  document.getElementById('resetPrompt').addEventListener('click', () => {
+    document.getElementById('promptTemplate').value = DEFAULT_PROMPT;
+    checkPrompt();
+  });
 
   document.querySelectorAll('.preset-btn').forEach((btn) => {
     btn.addEventListener('click', () => applyPreset(btn.dataset.provider));
