@@ -1,6 +1,29 @@
 (() => {
   let hostEl = null;
 
+  function renderMarkdown(text) {
+    // Escape HTML first to prevent XSS
+    const escaped = text
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;');
+
+    return escaped
+      // Code blocks ```...```
+      .replace(/```[\w]*\n?([\s\S]*?)```/g, '<pre><code>$1</code></pre>')
+      // Inline code `...`
+      .replace(/`([^`]+)`/g, '<code>$1</code>')
+      // Bold **...**
+      .replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>')
+      // Italic *...*
+      .replace(/\*([^*]+)\*/g, '<em>$1</em>')
+      // Unordered list lines: - item
+      .replace(/^[ \t]*[-*] (.+)$/gm, '<li>$1</li>')
+      .replace(/(<li>.*<\/li>)/gs, '<ul>$1</ul>')
+      // Newlines → <br> (outside pre blocks)
+      .replace(/\n/g, '<br>');
+  }
+
   const POPUP_STYLES = `
     *, *::before, *::after { box-sizing: border-box; }
 
@@ -88,6 +111,44 @@
       color: #718096;
       font-style: italic;
     }
+
+    code {
+      background: #f0f4ff;
+      color: #3451b2;
+      padding: 1px 5px;
+      border-radius: 3px;
+      font-family: 'Consolas', 'Menlo', monospace;
+      font-size: 12.5px;
+    }
+
+    pre {
+      background: #f6f8fa;
+      border: 1px solid #e2e8f0;
+      border-radius: 6px;
+      padding: 8px 10px;
+      overflow-x: auto;
+      margin: 6px 0;
+    }
+
+    pre code {
+      background: none;
+      padding: 0;
+      color: #24292e;
+      font-size: 12px;
+    }
+
+    ul {
+      margin: 4px 0;
+      padding-left: 18px;
+    }
+
+    li {
+      margin: 2px 0;
+      line-height: 1.5;
+    }
+
+    strong { font-weight: 600; }
+    em { font-style: italic; }
   `;
 
   function removePopup() {
@@ -137,7 +198,7 @@
 
     const content = document.createElement('div');
     content.className = 'popup__body' + (isLoading ? ' popup__body--loading' : '');
-    content.textContent = body;
+    content.innerHTML = isLoading ? body : renderMarkdown(body);
 
     wrapper.appendChild(header);
     wrapper.appendChild(content);

@@ -119,6 +119,7 @@ chrome.contextMenus.onClicked.addListener(async (info, tab) => {
 
   try {
     const explanation = await callLLM({ baseUrl, apiKey, model, systemPrompt, term: selectedText, provider });
+    console.log('[SAP Jargon] raw LLM response:\n', explanation);
     await chrome.storage.session.set({ [cacheKey]: explanation });
     chrome.tabs.sendMessage(tab.id, { action: 'SHOW_EXPLANATION', term: selectedText, explanation, lang });
   } catch (err) {
