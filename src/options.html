@@ -1,0 +1,80 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title data-i18n="optionsTitle">SAP Jargon Helper — Settings</title>
+  <style>
+    body { font-family: system-ui, sans-serif; max-width: 560px; margin: 40px auto; padding: 0 16px; color: #222; }
+    h1 { font-size: 20px; margin-bottom: 24px; }
+    label { display: block; font-size: 13px; font-weight: 600; margin-bottom: 4px; }
+    input, select, textarea {
+      width: 100%; padding: 8px 10px; font-size: 14px;
+      border: 1px solid #ccc; border-radius: 6px; box-sizing: border-box; margin-bottom: 16px;
+    }
+    textarea { height: 110px; resize: vertical; font-family: monospace; }
+    button {
+      background: #0070f3; color: #fff; border: none; padding: 9px 20px;
+      border-radius: 6px; font-size: 14px; cursor: pointer;
+    }
+    button:hover { background: #005ecb; }
+    #status { margin-left: 12px; font-size: 13px; color: #0a7c42; }
+
+    .provider-presets { display: flex; gap: 8px; margin-bottom: 8px; flex-wrap: wrap; }
+    .preset-btn {
+      background: #f0f4ff; color: #0070f3; border: 1px solid #c0d4ff;
+      padding: 5px 12px; border-radius: 20px; font-size: 12px; cursor: pointer;
+    }
+    .preset-btn:hover { background: #ddeaff; }
+
+    .field-hint { font-size: 11px; color: #888; margin-top: -12px; margin-bottom: 14px; }
+  </style>
+</head>
+<body>
+  <h1 data-i18n="optionsTitle">SAP Jargon Helper — Settings</h1>
+
+  <!-- Provider presets -->
+  <label>Provider preset</label>
+  <div class="provider-presets">
+    <button type="button" class="preset-btn" data-provider="openai">OpenAI</button>
+    <button type="button" class="preset-btn" data-provider="anthropic">Anthropic</button>
+    <button type="button" class="preset-btn" data-provider="deepseek">DeepSeek</button>
+    <button type="button" class="preset-btn" data-provider="custom">Custom</button>
+  </div>
+
+  <label for="provider">Provider (API format)</label>
+  <select id="provider">
+    <option value="openai">OpenAI-compatible (OpenAI / DeepSeek / custom)</option>
+    <option value="anthropic">Anthropic</option>
+  </select>
+
+  <label data-i18n="optionsBaseUrl" for="baseUrl">Base URL</label>
+  <input type="url" id="baseUrl" placeholder="https://api.openai.com/v1" />
+  <p class="field-hint">For OpenAI: https://api.openai.com/v1 &nbsp;|&nbsp; Anthropic: https://api.anthropic.com/v1 &nbsp;|&nbsp; Or any OpenAI-compatible endpoint</p>
+
+  <label data-i18n="optionsApiKey" for="apiKey">API Key</label>
+  <input type="password" id="apiKey" placeholder="sk-..." autocomplete="off" />
+
+  <label data-i18n="optionsModel" for="model">Model</label>
+  <input type="text" id="model" placeholder="gpt-4o-mini" />
+  <p class="field-hint" id="modelHint">Common: gpt-4o-mini, gpt-4o, claude-haiku-4-5-20251001, claude-sonnet-4-6, deepseek-chat</p>
+
+  <label data-i18n="optionsExplainLang" for="explainLang">Explanation language</label>
+  <select id="explainLang">
+    <option value="中文">中文</option>
+    <option value="English">English</option>
+    <option value="日本語">日本語</option>
+    <option value="Deutsch">Deutsch</option>
+    <option value="Français">Français</option>
+    <option value="Español">Español</option>
+    <option value="Português">Português</option>
+  </select>
+
+  <label data-i18n="optionsPrompt" for="promptTemplate">Prompt template</label>
+  <textarea id="promptTemplate"></textarea>
+
+  <button id="save" data-i18n="optionsSave">Save</button>
+  <span id="status"></span>
+
+  <script src="options.js"></script>
+</body>
+</html>

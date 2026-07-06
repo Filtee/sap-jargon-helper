@@ -1,0 +1,17 @@
+{
+  "appName":              { "message": "SAP 术语助手" },
+  "appDesc":              { "message": "通过右键菜单快速查询 SAP 术语，由 AI 提供解释" },
+  "contextMenuTitle":     { "message": "解释这个 SAP 术语" },
+  "popupLoading":         { "message": "正在查询..." },
+  "popupError":           { "message": "获取解释失败" },
+  "popupClose":           { "message": "×" },
+  "popupSwitchLang":      { "message": "切换语言" },
+  "optionsTitle":         { "message": "SAP 术语助手 — 设置" },
+  "optionsApiKey":        { "message": "API Key" },
+  "optionsBaseUrl":       { "message": "接口地址" },
+  "optionsModel":         { "message": "模型" },
+  "optionsExplainLang":   { "message": "解释语言" },
+  "optionsPrompt":        { "message": "Prompt 模板" },
+  "optionsSave":          { "message": "保存" },
+  "optionsSaved":         { "message": "设置已保存" }
+}

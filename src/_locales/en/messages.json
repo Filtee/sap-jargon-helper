@@ -1,0 +1,17 @@
+{
+  "appName":              { "message": "SAP Jargon Helper" },
+  "appDesc":              { "message": "Quickly look up SAP jargon with right-click explanations powered by AI" },
+  "contextMenuTitle":     { "message": "Explain this SAP term" },
+  "popupLoading":         { "message": "Looking up..." },
+  "popupError":           { "message": "Failed to get explanation" },
+  "popupClose":           { "message": "×" },
+  "popupSwitchLang":      { "message": "Switch language" },
+  "optionsTitle":         { "message": "SAP Jargon Helper — Settings" },
+  "optionsApiKey":        { "message": "API Key" },
+  "optionsBaseUrl":       { "message": "Base URL" },
+  "optionsModel":         { "message": "Model" },
+  "optionsExplainLang":   { "message": "Explanation language" },
+  "optionsPrompt":        { "message": "Prompt template" },
+  "optionsSave":          { "message": "Save" },
+  "optionsSaved":         { "message": "Settings saved" }
+}
