@@ -246,15 +246,14 @@ async function setCached(key, value) {
 
 // -- Flow: initial explanation ------------------------------------------------
 
-async function explainTerm({ tabId, term, lang, level = 1, previousAnswer = null }) {
+async function explainTerm({ tabId, term, lang, level = 1, previousAnswer = null, nested = false, parentTerm = null }) {
   const config = await loadConfig();
   const requestConfig = resolveRequestConfig(config);
 
-  // Not configured. What we show depends on the selected provider:
-  //   - hyperspace (default / recommended) -> inline onboarding form (2 fields)
-  //   - any other provider selected -> a clear error pointing at Options,
-  //     since the popup form only knows Hyperspace's shape.
+  // Not configured. Nested lookups don't own onboarding UI — bail silently
+  // when unconfigured (the parent popup must have been configured to exist).
   if (!requestConfig) {
+    if (nested) return;
     const provider = config.provider || 'hyperspace';
     if (provider === 'hyperspace') {
       chrome.tabs.sendMessage(tabId, { action: 'SHOW_ONBOARDING', term });
@@ -271,39 +270,56 @@ async function explainTerm({ tabId, term, lang, level = 1, previousAnswer = null
   const effectiveLang = lang || config.explainLang || 'English';
   const key = cacheKey(term, effectiveLang, level);
 
-  // Cache hit — respond immediately.
+  // Message set differs for nested lookups so the popup can route to its
+  // sub-panel instead of replacing the whole card.
+  const msgLoading     = nested ? 'SHOW_NESTED_LOADING'     : (level === 1 ? 'SHOW_LOADING'     : 'APPEND_LOADING');
+  const msgResult      = nested ? 'SHOW_NESTED_EXPLANATION' : (level === 1 ? 'SHOW_EXPLANATION' : 'APPEND_EXPLANATION');
+  const msgError       = nested ? 'SHOW_NESTED_ERROR'       : 'SHOW_ERROR';
+
+  // Cache hit — respond immediately (nested reuses the L1 cache of that term,
+  // so opening the same sub-term twice is free).
   const cached = await getCached(key);
   if (cached) {
-    if (level === 1) {
+    if (nested) {
       chrome.tabs.sendMessage(tabId, {
-        action: 'SHOW_EXPLANATION', term, lang: effectiveLang, level, ...cached,
+        action: msgResult, term, parentTerm, lang: effectiveLang, ...cached,
+      });
+    } else if (level === 1) {
+      chrome.tabs.sendMessage(tabId, {
+        action: msgResult, term, lang: effectiveLang, level, ...cached,
       });
     } else {
       chrome.tabs.sendMessage(tabId, {
-        action: 'APPEND_EXPLANATION', term, lang: effectiveLang, level, explanation: cached.explanation,
+        action: msgResult, term, lang: effectiveLang, level, explanation: cached.explanation,
       });
     }
     return;
   }
 
   // Loading state.
-  if (level === 1) {
-    chrome.tabs.sendMessage(tabId, { action: 'SHOW_LOADING', term, lang: effectiveLang });
+  if (nested) {
+    chrome.tabs.sendMessage(tabId, { action: msgLoading, term, parentTerm, lang: effectiveLang });
+  } else if (level === 1) {
+    chrome.tabs.sendMessage(tabId, { action: msgLoading, term, lang: effectiveLang });
   } else {
-    chrome.tabs.sendMessage(tabId, { action: 'APPEND_LOADING', term, lang: effectiveLang, level });
+    chrome.tabs.sendMessage(tabId, { action: msgLoading, term, lang: effectiveLang, level });
   }
 
-  // Gather page context only for the initial explanation — followups reference
-  // the previous answer, not the page.
+  // Nested lookups intentionally skip page-context injection — the child
+  // term is meaningful on its own, and dragging the page's context can
+  // pollute the answer (e.g. "ALE" gets explained inside a BoM context).
   let systemPrompt;
-  if (level === 1) {
-    const tab       = await chrome.tabs.get(tabId).catch(() => ({}));
-    const paragraph = await collectPageContext(tabId);
-    const contextBlock = buildContextBlock({
-      url:       tab.url,
-      title:     tab.title,
-      paragraph,
-    });
+  if (nested || level === 1) {
+    let contextBlock = '';
+    if (!nested) {
+      const tab       = await chrome.tabs.get(tabId).catch(() => ({}));
+      const paragraph = await collectPageContext(tabId);
+      contextBlock = buildContextBlock({
+        url:       tab.url,
+        title:     tab.title,
+        paragraph,
+      });
+    }
     systemPrompt = buildInitialPrompt(config, term, effectiveLang, contextBlock);
   } else {
     systemPrompt = buildFollowupPrompt(term, effectiveLang, previousAnswer);
@@ -311,25 +327,34 @@ async function explainTerm({ tabId, term, lang, level = 1, previousAnswer = null
 
   try {
     const raw = await callLLM({ requestConfig, systemPrompt, userText: term });
-    console.log(`[SAP Jargon] raw LLM response (level=${level}):\n`, raw);
+    console.log(`[SAP Jargon] raw LLM response (level=${level}, nested=${nested}):\n`, raw);
 
-    if (level === 1) {
+    if (nested || level === 1) {
       const parsed = parseStructuredAnswer(raw);
       console.log('[SAP Jargon] parsed:', parsed);
       await setCached(key, parsed);
       chrome.tabs.sendMessage(tabId, {
-        action: 'SHOW_EXPLANATION', term, lang: effectiveLang, level, ...parsed,
+        action: msgResult,
+        term,
+        parentTerm: nested ? parentTerm : undefined,
+        lang: effectiveLang,
+        level: nested ? undefined : level,
+        ...parsed,
       });
     } else {
       const explanation = raw.trim();
       await setCached(key, { explanation });
       chrome.tabs.sendMessage(tabId, {
-        action: 'APPEND_EXPLANATION', term, lang: effectiveLang, level, explanation,
+        action: msgResult, term, lang: effectiveLang, level, explanation,
       });
     }
   } catch (err) {
     chrome.tabs.sendMessage(tabId, {
-      action: 'SHOW_ERROR', term, level, error: err.message,
+      action: msgError,
+      term,
+      parentTerm: nested ? parentTerm : undefined,
+      level: nested ? undefined : level,
+      error: err.message,
     });
   }
 }
@@ -366,6 +391,21 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
       lang:           msg.lang,
       level:          msg.level,
       previousAnswer: msg.previousAnswer,
+    });
+    return false;
+  }
+
+  // Sub-lookup triggered by selecting a word inside the popup itself
+  // (via the chip in main content, or auto-triggered from the nested panel).
+  // The result goes into the nested panel, not the main body.
+  if (msg.action === 'EXPLAIN_NESTED' && tabId) {
+    explainTerm({
+      tabId,
+      term:       msg.term,
+      lang:       msg.lang,
+      level:      1,
+      nested:     true,
+      parentTerm: msg.parentTerm,
     });
     return false;
   }

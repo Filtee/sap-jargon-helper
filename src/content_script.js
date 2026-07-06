@@ -249,8 +249,101 @@
       white-space: pre-wrap;
     }
 
+    /* -- Nested lookup: renders a self-contained sub-explanation below the
+       main body when the user asks about a term found inside the answer.
+       Distinct look: thicker top border + slight tint so it reads as a
+       "child card", not as more of the main answer. */
+    .popup__nested {
+      margin-top: 12px;
+      padding: 10px 10px 12px;
+      background: #f8fbff;
+      border: 1px solid #dbe8ff;
+      border-radius: 8px;
+      position: relative;
+    }
+    .popup__nested-header {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      margin-bottom: 8px;
+      padding-right: 20px; /* room for close button */
+      font-size: 13px;
+      font-weight: 600;
+      color: #0070f3;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    .popup__nested-arrow {
+      color: #a0aec0;
+      font-size: 12px;
+      flex-shrink: 0;
+    }
+    .popup__nested-close {
+      all: unset;
+      position: absolute;
+      top: 6px; right: 6px;
+      width: 20px; height: 20px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      border-radius: 50%;
+      color: #a0aec0;
+      cursor: pointer;
+      transition: background 0.15s, color 0.15s;
+    }
+    .popup__nested-close:hover { background: #edf2f7; color: #4a5568; }
+    .popup__nested-close > svg { display: block; width: 12px; height: 12px; }
+    .popup__nested-body {
+      font-size: 13px;
+      color: #2d3748;
+      word-break: break-word;
+    }
+    .popup__nested-body--loading {
+      color: #718096;
+      font-style: italic;
+    }
+    .popup__nested-body--error {
+      color: #c05621;
+    }
+    .popup__nested .popup__names {
+      padding-bottom: 8px;
+      margin-bottom: 8px;
+      border-bottom-color: #dbe8ff;
+    }
+
+    /* -- Floating "Explain" chip that follows text selection inside the
+       main body. Positioned via fixed coords so it can escape .popup's
+       overflow:hidden clipping. */
+    .popup__chip {
+      position: fixed;
+      z-index: 2147483647;
+      padding: 4px 10px;
+      background: #0070f3;
+      color: #fff;
+      border: none;
+      border-radius: 14px;
+      font-size: 12px;
+      font-weight: 500;
+      cursor: pointer;
+      box-shadow: 0 4px 12px rgba(0,112,243,0.35);
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      max-width: 260px;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      animation: chip-in 100ms ease-out;
+    }
+    @keyframes chip-in {
+      from { opacity: 0; transform: translateY(2px) scale(0.96); }
+      to   { opacity: 1; transform: translateY(0) scale(1); }
+    }
+    .popup__chip:hover { background: #005ecb; }
+
     /* -- Markdown elements inside .popup__explanation / .popup__followup -- */
-    .popup__explanation code, .popup__followup code {
+    .popup__explanation code, .popup__followup code, .popup__nested-body code {
       background: #f0f4ff;
       color: #3451b2;
       padding: 1px 5px;
@@ -258,7 +351,7 @@
       font-family: 'SFMono-Regular', 'Consolas', 'Menlo', monospace;
       font-size: 12.5px;
     }
-    .popup__explanation pre, .popup__followup pre {
+    .popup__explanation pre, .popup__followup pre, .popup__nested-body pre {
       background: #f6f8fa;
       border: 1px solid #e2e8f0;
       border-radius: 6px;
@@ -266,22 +359,22 @@
       overflow-x: auto;
       margin: 6px 0;
     }
-    .popup__explanation pre code, .popup__followup pre code {
+    .popup__explanation pre code, .popup__followup pre code, .popup__nested-body pre code {
       background: none;
       padding: 0;
       color: #24292e;
       font-size: 12px;
     }
-    .popup__explanation ul, .popup__followup ul {
+    .popup__explanation ul, .popup__followup ul, .popup__nested-body ul {
       margin: 4px 0;
       padding-left: 18px;
     }
-    .popup__explanation li, .popup__followup li {
+    .popup__explanation li, .popup__followup li, .popup__nested-body li {
       margin: 2px 0;
       line-height: 1.5;
     }
-    .popup__explanation strong, .popup__followup strong { font-weight: 600; }
-    .popup__explanation em, .popup__followup em { font-style: italic; }
+    .popup__explanation strong, .popup__followup strong, .popup__nested-body strong { font-weight: 600; }
+    .popup__explanation em, .popup__followup em, .popup__nested-body em { font-style: italic; }
 
     .popup__toolbar {
       display: flex;
@@ -384,6 +477,9 @@
     baseAnswer: '',         // captured base explanation, used as "previous" for followups
     followupAnswers: [],    // extra text blocks for level>1
     pinnedPos: null,        // {top, left} — set on drag, persisted across sessions
+    nestedTerm: null,       // the sub-term currently shown in the nested panel
+    chipEl:     null,       // floating "Explain X" chip element (in document, not shadow)
+    chipTerm:   '',         // the text the chip is currently offering to explain
   };
 
   function i18n(key, fallback) {
@@ -399,6 +495,8 @@
       state.hostEl = null;
       state.shadow = null;
     }
+    hideChip();
+    state.nestedTerm = null;
     document.removeEventListener('mousedown', onOutsideClick);
   }
 
@@ -534,6 +632,230 @@
       handle.addEventListener('pointerup',     onUp);
       handle.addEventListener('pointercancel', onUp);
     });
+  }
+
+  // -- Nested lookup (chip + sub-panel) ---------------------------------------
+
+  // Trimmed selection text, bounded so we don't offer to explain a whole
+  // paragraph. Returns '' when the selection is empty, cross-element, or
+  // outside the sensible term-length range.
+  function currentSelectionInShadow() {
+    if (!state.shadow) return { text: '', rect: null };
+    const sel = state.shadow.getSelection && state.shadow.getSelection();
+    if (!sel || sel.isCollapsed || sel.rangeCount === 0) return { text: '', rect: null };
+    const text = (sel.toString() || '').trim();
+    if (!text) return { text: '', rect: null };
+    if (text.length < 1 || text.length > 60) return { text: '', rect: null };
+    const rect = sel.getRangeAt(0).getBoundingClientRect();
+    if (!rect || (!rect.width && !rect.height)) return { text: '', rect: null };
+    return { text, rect };
+  }
+
+  function hideChip() {
+    if (state.chipEl) {
+      state.chipEl.remove();
+      state.chipEl = null;
+      state.chipTerm = '';
+    }
+  }
+
+  // Show/refresh the floating "Explain X" chip anchored above a selection
+  // rect. The chip lives in document.body (not the shadow) so it can float
+  // over anything and use position:fixed with pixel-accurate coords.
+  function showChip(term, rect) {
+    if (!state.chipEl) {
+      state.chipEl = document.createElement('button');
+      state.chipEl.type = 'button';
+      state.chipEl.className = 'sap-jargon-chip';
+      // Inline styles — this element is in the LIGHT DOM, not the shadow.
+      state.chipEl.style.cssText = `
+        all: initial;
+        position: fixed;
+        z-index: 2147483647;
+        padding: 4px 10px;
+        background: #0070f3;
+        color: #fff;
+        border: none;
+        border-radius: 14px;
+        font: 500 12px -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif;
+        cursor: pointer;
+        box-shadow: 0 4px 12px rgba(0,112,243,0.35);
+        max-width: 260px;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      `;
+      // mousedown, not click — the browser clears the selection on the next
+      // mousedown after we position ourselves, so we need to fire before
+      // that clearing runs. preventDefault keeps the selection intact for
+      // any UX/debug visibility (harmless if it clears afterwards).
+      state.chipEl.addEventListener('mousedown', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        const t = state.chipTerm;
+        hideChip();
+        if (!t) return;
+        state.nestedTerm = t;
+        renderNestedPanel(t);
+        chrome.runtime.sendMessage({
+          action:     'EXPLAIN_NESTED',
+          term:       t,
+          parentTerm: state.term,
+          lang:       state.lang,
+        });
+      });
+      document.body.appendChild(state.chipEl);
+    }
+    state.chipTerm = term;
+    state.chipEl.textContent = `🔍 ${i18n('chipExplain', 'Explain')} "${term}"`;
+
+    // Prefer above the selection; if there's no room, drop below.
+    const w = state.chipEl.offsetWidth  || 100;
+    const h = state.chipEl.offsetHeight || 26;
+    const gap = 6;
+    let top  = rect.top - h - gap;
+    if (top < 4) top = rect.bottom + gap;
+    let left = rect.left + (rect.width / 2) - (w / 2);
+    left = Math.max(4, Math.min(left, window.innerWidth - w - 4));
+    state.chipEl.style.top  = `${top}px`;
+    state.chipEl.style.left = `${left}px`;
+  }
+
+  // Wire an element (main body's explanation/followup) so that a text
+  // selection inside it surfaces the chip. Nested body has its own probe
+  // that skips the chip and triggers directly.
+  function attachLookupProbe(el) {
+    const onChange = () => {
+      // Ignore any selection during onboarding/error popups.
+      if (!state.shadow) return;
+      const { text, rect } = currentSelectionInShadow();
+      if (!text) { hideChip(); return; }
+      // Don't offer to look up the same term the popup is currently showing.
+      if (text === state.term) { hideChip(); return; }
+      showChip(text, rect);
+    };
+    el.addEventListener('mouseup', onChange);
+    el.addEventListener('keyup',   onChange);
+    el.addEventListener('dblclick', onChange);
+  }
+
+  // Nested-panel probe: any selection inside the nested panel triggers a
+  // sub-lookup that REPLACES the panel contents. No chip — the panel is
+  // itself the "click here to dig deeper" surface.
+  function attachNestedProbe(el) {
+    const onChange = () => {
+      const { text } = currentSelectionInShadow();
+      if (!text) return;
+      if (text === state.nestedTerm) return; // already showing
+      if (text === state.term)       return; // don't recurse to the parent
+      state.nestedTerm = text;
+      hideChip();
+      renderNestedPanel(text);
+      chrome.runtime.sendMessage({
+        action:     'EXPLAIN_NESTED',
+        term:       text,
+        parentTerm: state.term,
+        lang:       state.lang,
+      });
+    };
+    // Slight delay via requestAnimationFrame lets the browser finalize the
+    // selection (dblclick fires before the range is set on some engines).
+    const handler = () => requestAnimationFrame(onChange);
+    el.addEventListener('mouseup',  handler);
+    el.addEventListener('keyup',    handler);
+    el.addEventListener('dblclick', handler);
+  }
+
+  // Insert (or replace) the nested sub-panel at the bottom of the main body.
+  // `state` describes what to render: 'loading' | 'result' | 'error'.
+  function renderNestedPanel(term, { status = 'loading', full = '', name = '', explanation = '', error = '' } = {}) {
+    if (!state.shadow) return;
+    const body = state.shadow.querySelector('[data-role="body"]');
+    if (!body) return;
+
+    // Replace existing panel if any.
+    let panel = body.querySelector('[data-role="nested"]');
+    if (panel) panel.remove();
+
+    panel = document.createElement('div');
+    panel.className = 'popup__nested';
+    panel.dataset.role = 'nested';
+
+    // Header: ↳ arrow + term + close.
+    const header = document.createElement('div');
+    header.className = 'popup__nested-header';
+    const arrow = document.createElement('span');
+    arrow.className = 'popup__nested-arrow';
+    arrow.textContent = '↳';
+    const label = document.createElement('span');
+    label.textContent = term;
+    header.appendChild(arrow);
+    header.appendChild(label);
+
+    const closeBtn = document.createElement('button');
+    closeBtn.className = 'popup__nested-close';
+    closeBtn.type = 'button';
+    closeBtn.title = i18n('nestedCloseTitle', 'Close');
+    closeBtn.setAttribute('aria-label', i18n('nestedCloseTitle', 'Close'));
+    closeBtn.innerHTML = ICONS.close;
+    closeBtn.addEventListener('click', () => {
+      state.nestedTerm = null;
+      panel.remove();
+    });
+
+    panel.appendChild(header);
+    panel.appendChild(closeBtn);
+
+    const content = document.createElement('div');
+    content.className = 'popup__nested-body';
+    content.dataset.role = 'nested-body';
+
+    if (status === 'loading') {
+      content.classList.add('popup__nested-body--loading');
+      content.textContent = i18n('nestedLoading', 'Looking up...');
+    } else if (status === 'error') {
+      content.classList.add('popup__nested-body--error');
+      content.textContent = error || i18n('popupError', 'Error');
+    } else {
+      // structured result
+      const hasNames = !!(full || name);
+      if (hasNames) {
+        const names = document.createElement('div');
+        names.className = 'popup__names';
+        const mkRow = (labelKey, labelFallback, value) => {
+          if (!value) return null;
+          const row = document.createElement('div');
+          row.className = 'field';
+          const lbl = document.createElement('span');
+          lbl.className = 'field__label';
+          lbl.textContent = i18n(labelKey, labelFallback) + ':';
+          const val = document.createElement('span');
+          val.className = 'field__value';
+          val.textContent = value;
+          row.appendChild(lbl);
+          row.appendChild(val);
+          return row;
+        };
+        const fullRow = mkRow('labelFull', 'Full', full);
+        const nameRow = mkRow('labelName', 'Name', name);
+        if (fullRow) names.appendChild(fullRow);
+        if (nameRow) names.appendChild(nameRow);
+        content.appendChild(names);
+      }
+      const exp = document.createElement('div');
+      exp.innerHTML = renderMarkdown(explanation || '');
+      content.appendChild(exp);
+    }
+
+    panel.appendChild(content);
+    body.appendChild(panel);
+
+    // Nested content is itself lookup-able: selecting a word inside it
+    // triggers another sub-lookup that replaces this panel.
+    if (status === 'result') attachNestedProbe(content);
+
+    // Scroll into view so the user actually sees the new panel.
+    panel.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
   }
 
   // Build a fresh popup shell every time. Reusing across requests sounds
@@ -820,6 +1142,7 @@
     // Explanation is trusted-only-after-escaping (see renderMarkdown), never
     // raw user input. LLM may return **bold**, `code`, - list items etc.
     exp.innerHTML = renderMarkdown(explanation || '');
+    attachLookupProbe(exp);
     body.appendChild(exp);
 
     wrapper.appendChild(body);
@@ -859,6 +1182,7 @@
     if (!body) return;
 
     let block = body.querySelector(`[data-followup-level="${level}"]`);
+    const isNew = !block;
     if (!block) {
       block = document.createElement('div');
       block.className = 'popup__followup';
@@ -873,6 +1197,14 @@
       block.innerHTML = renderMarkdown(text || '');
     }
     block.classList.toggle('popup__followup--loading', !!placeholder);
+
+    // Followups are lookup-able too — attach the probe once, after the first
+    // real (non-placeholder) render.
+    if (isNew && !placeholder) attachLookupProbe(block);
+    if (!isNew && !placeholder && !block.dataset.probed) {
+      attachLookupProbe(block);
+      block.dataset.probed = '1';
+    }
 
     // Scroll new block into view.
     block.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
@@ -892,6 +1224,8 @@
     state.level = 1;
     state.baseAnswer = '';
     state.followupAnswers = [];
+    state.nestedTerm = null;
+    hideChip();
 
     const { wrapper } = ensureShell({ mode: 'explain' });
     renderHeader(wrapper, { term });
@@ -905,6 +1239,8 @@
     state.level = 1;
     state.baseAnswer = explanation || '';
     state.followupAnswers = [];
+    state.nestedTerm = null;
+    hideChip();
 
     const { wrapper } = ensureShell({ mode: 'explain' });
     renderHeader(wrapper, { term });
@@ -1080,6 +1416,24 @@
         break;
       case 'SHOW_ONBOARDING':
         renderOnboarding(msg);
+        break;
+      case 'SHOW_NESTED_LOADING':
+        // Stale response (user moved on to another sub-term) — drop it.
+        if (msg.term !== state.nestedTerm) break;
+        renderNestedPanel(msg.term, { status: 'loading' });
+        break;
+      case 'SHOW_NESTED_EXPLANATION':
+        if (msg.term !== state.nestedTerm) break;
+        renderNestedPanel(msg.term, {
+          status:      'result',
+          full:        msg.full,
+          name:        msg.name,
+          explanation: msg.explanation,
+        });
+        break;
+      case 'SHOW_NESTED_ERROR':
+        if (msg.term !== state.nestedTerm) break;
+        renderNestedPanel(msg.term, { status: 'error', error: msg.error });
         break;
     }
   });
