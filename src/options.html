@@ -4,19 +4,22 @@
   <meta charset="UTF-8" />
   <title data-i18n="optionsTitle">SAP Jargon Helper — Settings</title>
   <style>
-    body { font-family: system-ui, sans-serif; max-width: 560px; margin: 40px auto; padding: 0 16px; color: #222; }
+    body { font-family: system-ui, -apple-system, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif;
+           max-width: 560px; margin: 40px auto; padding: 0 16px; color: #222; }
     h1 { font-size: 20px; margin-bottom: 24px; }
+    h2 { font-size: 14px; margin: 20px 0 8px; color: #718096; font-weight: 600;
+         text-transform: uppercase; letter-spacing: 0.5px; }
     label { display: block; font-size: 13px; font-weight: 600; margin-bottom: 4px; }
     input, select, textarea {
       width: 100%; padding: 8px 10px; font-size: 14px;
       border: 1px solid #ccc; border-radius: 6px; box-sizing: border-box; margin-bottom: 16px;
     }
     textarea { height: 110px; resize: vertical; font-family: monospace; }
-    button {
+    button.save-btn {
       background: #0070f3; color: #fff; border: none; padding: 9px 20px;
       border-radius: 6px; font-size: 14px; cursor: pointer;
     }
-    button:hover { background: #005ecb; }
+    button.save-btn:hover { background: #005ecb; }
     #status { margin-left: 12px; font-size: 13px; color: #0a7c42; }
 
     .provider-presets { display: flex; gap: 8px; margin-bottom: 8px; flex-wrap: wrap; }
@@ -25,40 +28,73 @@
       padding: 5px 12px; border-radius: 20px; font-size: 12px; cursor: pointer;
     }
     .preset-btn:hover { background: #ddeaff; }
+    .preset-btn.preset-btn--active {
+      background: #0070f3; color: #fff; border-color: #0070f3;
+    }
+    .preset-btn--primary {
+      background: #e6f4ea; color: #0a7c42; border-color: #9ad0ac;
+    }
+    .preset-btn--primary:hover { background: #cceace; }
+    .preset-btn--primary.preset-btn--active {
+      background: #0a7c42; color: #fff; border-color: #0a7c42;
+    }
 
     .field-hint { font-size: 11px; color: #888; margin-top: -12px; margin-bottom: 14px; }
-    .field-warn { font-size: 11px; color: #c05621; background: #fffbf0; border: 1px solid #fbd38d;
-                  border-radius: 5px; padding: 5px 8px; margin-top: -12px; margin-bottom: 14px; display: none; }
+
+    details.advanced {
+      margin-top: 16px;
+      border-top: 1px solid #eee;
+      padding-top: 12px;
+    }
+    details.advanced > summary {
+      cursor: pointer;
+      font-size: 13px;
+      color: #4a5568;
+      font-weight: 600;
+      margin-bottom: 12px;
+      user-select: none;
+    }
+    details.advanced > summary::marker { color: #a0aec0; }
+    details.advanced[open] > summary { color: #0070f3; }
+
+    .section--hidden { display: none; }
   </style>
 </head>
 <body>
   <h1 data-i18n="optionsTitle">SAP Jargon Helper — Settings</h1>
 
-  <!-- Provider presets -->
   <label>Provider preset</label>
   <div class="provider-presets">
+    <button type="button" class="preset-btn preset-btn--primary" data-provider="hyperspace" data-i18n="presetHyperspace">Hyperspace (recommended)</button>
     <button type="button" class="preset-btn" data-provider="openai">OpenAI</button>
     <button type="button" class="preset-btn" data-provider="anthropic">Anthropic</button>
     <button type="button" class="preset-btn" data-provider="deepseek">DeepSeek</button>
     <button type="button" class="preset-btn" data-provider="custom">Custom</button>
   </div>
 
-  <label for="provider">Provider (API format)</label>
-  <select id="provider">
-    <option value="openai">OpenAI-compatible (OpenAI / DeepSeek / custom)</option>
-    <option value="anthropic">Anthropic</option>
-  </select>
+  <!-- Hyperspace section -->
+  <section id="hyperspace-section">
+    <label data-i18n="optionsHyperspaceApiKey" for="hyperspaceApiKey">Hyperspace API Key</label>
+    <input type="password" id="hyperspaceApiKey" placeholder="1e45..." autocomplete="off" />
 
-  <label data-i18n="optionsBaseUrl" for="baseUrl">Base URL</label>
-  <input type="url" id="baseUrl" placeholder="https://api.openai.com/v1" />
-  <p class="field-hint">For OpenAI: https://api.openai.com/v1 &nbsp;|&nbsp; Anthropic: https://api.anthropic.com/v1 &nbsp;|&nbsp; Or any OpenAI-compatible endpoint</p>
+    <label data-i18n="optionsHyperspaceAuthToken" for="hyperspaceAuthToken">Hyperspace Auth Token</label>
+    <input type="password" id="hyperspaceAuthToken" placeholder="Bearer token from Hyperspace panel" autocomplete="off" />
+    <p class="field-hint">Both are visible in the Hyperspace AI Proxy panel. Base URL and model use sensible defaults; override in Advanced below.</p>
+  </section>
 
-  <label data-i18n="optionsApiKey" for="apiKey">API Key</label>
-  <input type="password" id="apiKey" placeholder="sk-..." autocomplete="off" />
+  <!-- Generic provider section -->
+  <section id="generic-section" class="section--hidden">
+    <label data-i18n="optionsBaseUrl" for="baseUrl">Base URL</label>
+    <input type="url" id="baseUrl" placeholder="https://api.openai.com/v1" />
+    <p class="field-hint">For OpenAI: https://api.openai.com/v1 &nbsp;|&nbsp; Anthropic: https://api.anthropic.com/v1 &nbsp;|&nbsp; Or any OpenAI-compatible endpoint</p>
 
-  <label data-i18n="optionsModel" for="model">Model</label>
-  <input type="text" id="model" placeholder="gpt-4o-mini" />
-  <p class="field-hint" id="modelHint">Common: gpt-4o-mini, gpt-4o, claude-haiku-4-5-20251001, claude-sonnet-4-6, deepseek-chat</p>
+    <label data-i18n="optionsApiKey" for="apiKey">API Key</label>
+    <input type="password" id="apiKey" placeholder="sk-..." autocomplete="off" />
+
+    <label data-i18n="optionsModel" for="model">Model</label>
+    <input type="text" id="model" placeholder="gpt-4o-mini" />
+    <p class="field-hint">Common: gpt-4o-mini, gpt-4o, claude-haiku-4-5-20251001, claude-sonnet-4-6, deepseek-chat</p>
+  </section>
 
   <label data-i18n="optionsExplainLang" for="explainLang">Explanation language</label>
   <select id="explainLang">
@@ -71,17 +107,38 @@
     <option value="Português">Português</option>
   </select>
 
-  <label data-i18n="optionsPrompt" for="promptTemplate">Prompt template</label>
-  <textarea id="promptTemplate"></textarea>
-  <p class="field-hint">
-    Must contain <code>{term}</code> and <code>{lang}</code>.
-    Optional: <code>{context}</code> injects page URL, title, and surrounding paragraph (max 300 chars).
-    <button type="button" id="resetPrompt" style="margin-left:8px;background:none;border:1px solid #ccc;color:#555;padding:2px 8px;border-radius:4px;font-size:11px;cursor:pointer;">Reset to default</button>
-  </p>
-  <p class="field-warn" id="promptWarn">⚠ Prompt is missing <code>{lang}</code> — the explanation language selector will have no effect.</p>
+  <details class="advanced">
+    <summary data-i18n="optionsAdvanced">Advanced</summary>
 
-  <button id="save" data-i18n="optionsSave">Save</button>
-  <span id="status"></span>
+    <!-- Override the Hyperspace defaults, or tweak the prompt for any provider. -->
+    <label data-i18n="optionsBaseUrl" for="baseUrlHs">Base URL (Hyperspace override)</label>
+    <input type="url" id="baseUrlHs" placeholder="http://localhost:6655/anthropic/v1" />
+
+    <label data-i18n="optionsModel" for="modelHs">Model (Hyperspace override)</label>
+    <input type="text" id="modelHs" placeholder="claude-sonnet-latest" />
+
+    <label data-i18n="optionsPrompt" for="promptTemplate">Prompt template</label>
+    <textarea id="promptTemplate"></textarea>
+    <p class="field-hint">
+      Must contain <code>{term}</code>, <code>{lang}</code> and produce
+      <code>FULL:</code> / <code>NAME:</code> / <code>EXPLANATION:</code> lines
+      (the popup parses these). Optional <code>{context}</code> injects the
+      page URL, title, and surrounding paragraph.
+      <button type="button" id="resetPrompt" style="margin-left:8px;background:none;border:1px solid #ccc;color:#555;padding:2px 8px;border-radius:4px;font-size:11px;cursor:pointer;">Reset to default</button>
+    </p>
+
+    <label for="provider">Provider (API format)</label>
+    <select id="provider">
+      <option value="hyperspace">Hyperspace</option>
+      <option value="openai">OpenAI-compatible</option>
+      <option value="anthropic">Anthropic</option>
+    </select>
+  </details>
+
+  <div style="margin-top: 20px;">
+    <button class="save-btn" id="save" data-i18n="optionsSave">Save</button>
+    <span id="status"></span>
+  </div>
 
   <script src="options.js"></script>
 </body>

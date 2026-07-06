@@ -1,9 +1,31 @@
+// SAP Jargon Helper — background service worker
+//
+// Handles the right-click context menu, calls the LLM API, and orchestrates
+// messages between the content script and storage. Owns the prompts, the
+// provider abstraction (Hyperspace / OpenAI / Anthropic / custom) and the
+// session cache keyed by term+lang+level.
+
+// NOTE: keep this in sync with the copy in options.js (used as the textarea
+// prefill / reset default). Any change here must be mirrored there.
 const DEFAULT_PROMPT =
   'You are a SAP knowledge assistant helping a user quickly understand a term they encountered at work.\n\n' +
   '{context}\n' +
   'Term to explain: "{term}"\n\n' +
-  'Respond in {lang}. Be concise (2–3 sentences), no greetings, answer directly.\n' +
-  'If "{term}" is not a SAP-related term, say so briefly.';
+  'Respond in {lang}. Answer in EXACTLY this format, one field per line, no extras, no code fences:\n' +
+  'FULL: <full expansion of the acronym, or "-" if not an acronym>\n' +
+  'NAME: <the native/translated name of the concept in {lang}, or "-" if same as term>\n' +
+  'EXPLANATION: <2-3 sentence plain explanation, no greetings>\n' +
+  'If "{term}" is not SAP-related, put "-" in FULL and NAME, and say so plainly in EXPLANATION.';
+
+const FOLLOWUP_PROMPT =
+  'You previously explained "{term}" in {lang} like this:\n' +
+  '---\n{previous}\n---\n' +
+  'The user wants MORE detail. In {lang}, provide 3-5 additional sentences that include a concrete\n' +
+  'example, common use cases, and how it relates to nearby SAP concepts. Do NOT repeat what was\n' +
+  'already said. Plain prose, no headings, no code fences.';
+
+const HYPERSPACE_BASE_URL = 'http://localhost:6655/anthropic/v1';
+const HYPERSPACE_MODEL    = 'claude-sonnet-latest';
 
 chrome.runtime.onInstalled.addListener(() => {
   chrome.contextMenus.create({
@@ -22,138 +44,358 @@ async function ensureContentScript(tabId) {
   }
 }
 
-function sendMessage(tabId, msg) {
-  chrome.tabs.sendMessage(tabId, msg).catch(() => {});
+// -- Config resolution --------------------------------------------------------
+
+async function loadConfig() {
+  return chrome.storage.sync.get([
+    'apiKey', 'baseUrl', 'model', 'explainLang', 'promptTemplate', 'provider',
+    'hyperspaceApiKey', 'hyperspaceAuthToken',
+  ]);
 }
 
-async function callLLM({ baseUrl, apiKey, model, systemPrompt, term, provider }) {
+// Resolve the effective request config (headers, url, model) from stored settings.
+// Returns null if credentials are missing — caller should trigger onboarding.
+function resolveRequestConfig(config) {
+  const provider = config.provider || 'hyperspace';
+
+  if (provider === 'hyperspace') {
+    const apiKey    = (config.hyperspaceApiKey || '').trim();
+    const authToken = (config.hyperspaceAuthToken || '').trim();
+    if (!apiKey || !authToken) return null;
+    return {
+      provider: 'hyperspace',
+      baseUrl:  (config.baseUrl || HYPERSPACE_BASE_URL).replace(/\/$/, ''),
+      model:    config.model || HYPERSPACE_MODEL,
+      headers: {
+        'x-api-key':          apiKey,
+        'Authorization':      `Bearer ${authToken}`,
+        'anthropic-version':  '2023-06-01',
+        'content-type':       'application/json',
+      },
+    };
+  }
 
   if (provider === 'anthropic') {
-    const res = await fetch(`${baseUrl}/messages`, {
-      method: 'POST',
+    if (!config.apiKey) return null;
+    return {
+      provider: 'anthropic',
+      baseUrl:  (config.baseUrl || 'https://api.anthropic.com/v1').replace(/\/$/, ''),
+      model:    config.model || 'claude-haiku-4-5-20251001',
       headers: {
-        'Authorization': `Bearer ${apiKey}`,
-        'x-api-key': apiKey,
-        'anthropic-version': '2023-06-01',
-        'content-type': 'application/json',
+        'x-api-key':          config.apiKey,
+        'Authorization':      `Bearer ${config.apiKey}`,
+        'anthropic-version':  '2023-06-01',
+        'content-type':       'application/json',
       },
-      body: JSON.stringify({
-        model,
-        max_tokens: 512,
-        system: systemPrompt,
-        messages: [{ role: 'user', content: term }],
-      }),
-      signal: AbortSignal.timeout(12000),
-    });
-    if (!res.ok) {
-      const body = await res.text();
-      throw new Error(`HTTP ${res.status}: ${body.slice(0, 200)}`);
-    }
-    const data = await res.json();
-    return data.content?.[0]?.text || '(no content returned)';
+    };
   }
 
-  // OpenAI-compatible (default)
-  const res = await fetch(`${baseUrl}/chat/completions`, {
-    method: 'POST',
+  // openai-compatible (openai / deepseek / custom)
+  if (!config.apiKey) return null;
+  return {
+    provider: 'openai',
+    baseUrl:  (config.baseUrl || 'https://api.openai.com/v1').replace(/\/$/, ''),
+    model:    config.model || 'gpt-4o-mini',
     headers: {
-      Authorization: `Bearer ${apiKey}`,
-      'Content-Type': 'application/json',
+      'Authorization': `Bearer ${config.apiKey}`,
+      'Content-Type':  'application/json',
     },
-    body: JSON.stringify({
-      model,
-      messages: [
-        { role: 'system', content: systemPrompt },
-        { role: 'user', content: term },
-      ],
-    }),
-    signal: AbortSignal.timeout(12000),
-  });
-  if (!res.ok) {
-    const body = await res.text();
-    throw new Error(`HTTP ${res.status}: ${body.slice(0, 200)}`);
-  }
-  const data = await res.json();
-  return data.choices?.[0]?.message?.content || '(no content returned)';
+  };
 }
 
-chrome.contextMenus.onClicked.addListener(async (info, tab) => {
-  if (info.menuItemId !== 'explain-sap-term') return;
+// -- LLM call -----------------------------------------------------------------
 
-  await ensureContentScript(tab.id);
+async function callLLM({ requestConfig, systemPrompt, userText }) {
+  const { provider, baseUrl, model, headers } = requestConfig;
+  const anthropicShape = provider === 'hyperspace' || provider === 'anthropic';
 
-  const selectedText = (info.selectionText || '').trim();
-  if (!selectedText) return;
+  const url = anthropicShape ? `${baseUrl}/messages` : `${baseUrl}/chat/completions`;
+  const body = anthropicShape
+    ? { model, max_tokens: 512, system: systemPrompt, messages: [{ role: 'user', content: userText }] }
+    : { model, messages: [
+        { role: 'system', content: systemPrompt },
+        { role: 'user',   content: userText },
+      ] };
 
-  // Grab surrounding paragraph text (max 300 chars) from the page
-  const [{ result: paragraph }] = await chrome.scripting.executeScript({
-    target: { tabId: tab.id },
-    func: (maxLen) => {
-      const sel = window.getSelection();
-      if (!sel || sel.rangeCount === 0) return '';
-      let el = sel.getRangeAt(0).commonAncestorContainer;
-      while (el && el.nodeType !== 1) el = el.parentElement;
-      while (el && !['P', 'LI', 'TD', 'DIV', 'SECTION', 'ARTICLE'].includes(el.tagName)) {
-        el = el.parentElement;
-      }
-      const text = el ? (el.innerText || el.textContent || '') : '';
-      return text.replace(/\s+/g, ' ').trim().slice(0, maxLen);
-    },
-    args: [300],
+  const res = await fetch(url, {
+    method:  'POST',
+    headers,
+    body:    JSON.stringify(body),
+    signal:  AbortSignal.timeout(15000),
   });
 
-  const config = await chrome.storage.sync.get([
-    'apiKey', 'baseUrl', 'model', 'explainLang', 'promptTemplate', 'provider',
-  ]);
+  if (!res.ok) {
+    const text = await res.text();
+    throw new Error(`HTTP ${res.status}: ${text.slice(0, 200)}`);
+  }
+  const data = await res.json();
+  return anthropicShape
+    ? (data.content?.[0]?.text ?? '(no content returned)')
+    : (data.choices?.[0]?.message?.content ?? '(no content returned)');
+}
 
-  const apiKey = config.apiKey || '';
-  const baseUrl = (config.baseUrl || 'http://localhost:6655/anthropic/v1').replace(/\/$/, '');
-  const model = config.model || 'claude-sonnet-latest';
-  const lang = config.explainLang || 'English';
-  const promptTemplate = config.promptTemplate || DEFAULT_PROMPT;
-  const provider = config.provider || 'anthropic';
+// -- Response parsing ---------------------------------------------------------
 
-  if (!apiKey) {
-    sendMessage(tab.id, {
-      action: 'SHOW_ERROR',
-      error: 'API Key not set. Please open the extension Options page.',
-    });
-    return;
+// Parse the FULL/NAME/EXPLANATION structured response.
+// Falls back to putting the whole raw text into `explanation` when the model
+// ignores the format.
+function parseStructuredAnswer(raw) {
+  const text = (raw || '').trim();
+  // Strip common markdown decorations LLMs love to add around labels.
+  const norm = text.replace(/^[\s>*_#-]*\**\s*(FULL|NAME|EXPLANATION)\s*\**\s*[:：]/gim,
+                            '$1:');
+
+  const matchLine = (label) => {
+    // Single-line fields (FULL / NAME): capture up to the next newline.
+    const re = new RegExp(`^\\s*${label}\\s*[:：]\\s*(.+?)\\s*$`, 'im');
+    const m = norm.match(re);
+    return m ? m[1].trim() : '';
+  };
+
+  const full = matchLine('FULL');
+  const name = matchLine('NAME');
+
+  // Explanation runs from EXPLANATION: until either the next known label
+  // (defensive) or end-of-string. Note: greedy [\s\S]+ + trailing anchor
+  // matters — non-greedy + /m$ would stop at the first line break.
+  let explanation = '';
+  const explMatch = norm.match(/EXPLANATION\s*[:：]\s*([\s\S]+)$/i);
+  if (explMatch) {
+    explanation = explMatch[1]
+      .replace(/^\s*(FULL|NAME)\s*[:：][\s\S]*$/im, '')  // rare: labels re-appear later
+      .trim();
   }
 
-  const cacheKey = `explain:${selectedText}:${lang}`;
-  const cached = await chrome.storage.session.get(cacheKey);
-  if (cached[cacheKey]) {
-    sendMessage(tab.id, {
-      action: 'SHOW_EXPLANATION',
-      term: selectedText,
-      explanation: cached[cacheKey],
-      lang,
-    });
-    return;
+  if (full || name || explanation) {
+    return {
+      full:        full === '-' ? '' : full,
+      name:        name === '-' ? '' : name,
+      explanation: explanation || text,
+    };
   }
+  // Nothing matched — total fallback.
+  return { full: '', name: '', explanation: text };
+}
 
-  sendMessage(tab.id, { action: 'SHOW_LOADING', term: selectedText });
+// -- Prompt building ----------------------------------------------------------
 
-  const contextParts = [];
-  if (tab.url)   contextParts.push(`Page URL: ${tab.url}`);
-  if (tab.title) contextParts.push(`Page title: ${tab.title}`);
-  if (paragraph) contextParts.push(`Surrounding text: "${paragraph}"`);
-  const contextBlock = contextParts.length
-    ? 'Context from the page where the user selected the term:\n' + contextParts.join('\n')
-    : '';
-
-  const systemPrompt = promptTemplate
+function buildInitialPrompt(config, term, lang, contextBlock) {
+  const tmpl = config.promptTemplate || DEFAULT_PROMPT;
+  return tmpl
     .replace(/\{lang\}/g, lang)
-    .replace(/\{term\}/g, selectedText)
-    .replace(/\{context\}/g, contextBlock);
+    .replace(/\{term\}/g, term)
+    .replace(/\{context\}/g, contextBlock || '');
+}
+
+// Grab the paragraph surrounding the user's selection (max 300 chars), so we
+// can inject it into the prompt as {context}. Runs in the target tab.
+async function collectPageContext(tabId) {
+  try {
+    const [{ result: paragraph } = {}] = await chrome.scripting.executeScript({
+      target: { tabId },
+      func: (maxLen) => {
+        const sel = window.getSelection();
+        if (!sel || sel.rangeCount === 0) return '';
+        let el = sel.getRangeAt(0).commonAncestorContainer;
+        while (el && el.nodeType !== 1) el = el.parentElement;
+        while (el && !['P', 'LI', 'TD', 'DIV', 'SECTION', 'ARTICLE'].includes(el.tagName)) {
+          el = el.parentElement;
+        }
+        const text = el ? (el.innerText || el.textContent || '') : '';
+        return text.replace(/\s+/g, ' ').trim().slice(0, maxLen);
+      },
+      args: [300],
+    });
+    return paragraph || '';
+  } catch {
+    return '';
+  }
+}
+
+function buildContextBlock({ url, title, paragraph }) {
+  const parts = [];
+  if (url)       parts.push(`Page URL: ${url}`);
+  if (title)     parts.push(`Page title: ${title}`);
+  if (paragraph) parts.push(`Surrounding text: "${paragraph}"`);
+  return parts.length
+    ? 'Context from the page where the user selected the term:\n' + parts.join('\n')
+    : '';
+}
+
+function buildFollowupPrompt(term, lang, previous) {
+  return FOLLOWUP_PROMPT
+    .replace(/\{lang\}/g, lang)
+    .replace(/\{term\}/g, term)
+    .replace(/\{previous\}/g, previous || '(no previous answer)');
+}
+
+// -- Cache --------------------------------------------------------------------
+
+function cacheKey(term, lang, level) {
+  return `explain:${term}:${lang}:L${level}`;
+}
+
+async function getCached(key) {
+  const bag = await chrome.storage.session.get(key);
+  return bag[key];
+}
+
+async function setCached(key, value) {
+  await chrome.storage.session.set({ [key]: value });
+}
+
+// -- Flow: initial explanation ------------------------------------------------
+
+async function explainTerm({ tabId, term, lang, level = 1, previousAnswer = null }) {
+  const config = await loadConfig();
+  const requestConfig = resolveRequestConfig(config);
+
+  // Not configured. What we show depends on the selected provider:
+  //   - hyperspace (default / recommended) -> inline onboarding form (2 fields)
+  //   - any other provider selected -> a clear error pointing at Options,
+  //     since the popup form only knows Hyperspace's shape.
+  if (!requestConfig) {
+    const provider = config.provider || 'hyperspace';
+    if (provider === 'hyperspace') {
+      chrome.tabs.sendMessage(tabId, { action: 'SHOW_ONBOARDING', term });
+    } else {
+      chrome.tabs.sendMessage(tabId, {
+        action: 'SHOW_ERROR',
+        term,
+        error: 'API key not set for the current provider. Open Settings ⚙ to configure.',
+      });
+    }
+    return;
+  }
+
+  const effectiveLang = lang || config.explainLang || 'English';
+  const key = cacheKey(term, effectiveLang, level);
+
+  // Cache hit — respond immediately.
+  const cached = await getCached(key);
+  if (cached) {
+    if (level === 1) {
+      chrome.tabs.sendMessage(tabId, {
+        action: 'SHOW_EXPLANATION', term, lang: effectiveLang, level, ...cached,
+      });
+    } else {
+      chrome.tabs.sendMessage(tabId, {
+        action: 'APPEND_EXPLANATION', term, lang: effectiveLang, level, explanation: cached.explanation,
+      });
+    }
+    return;
+  }
+
+  // Loading state.
+  if (level === 1) {
+    chrome.tabs.sendMessage(tabId, { action: 'SHOW_LOADING', term, lang: effectiveLang });
+  } else {
+    chrome.tabs.sendMessage(tabId, { action: 'APPEND_LOADING', term, lang: effectiveLang, level });
+  }
+
+  // Gather page context only for the initial explanation — followups reference
+  // the previous answer, not the page.
+  let systemPrompt;
+  if (level === 1) {
+    const tab       = await chrome.tabs.get(tabId).catch(() => ({}));
+    const paragraph = await collectPageContext(tabId);
+    const contextBlock = buildContextBlock({
+      url:       tab.url,
+      title:     tab.title,
+      paragraph,
+    });
+    systemPrompt = buildInitialPrompt(config, term, effectiveLang, contextBlock);
+  } else {
+    systemPrompt = buildFollowupPrompt(term, effectiveLang, previousAnswer);
+  }
 
   try {
-    const explanation = await callLLM({ baseUrl, apiKey, model, systemPrompt, term: selectedText, provider });
-    console.log('[SAP Jargon] raw LLM response:\n', explanation);
-    await chrome.storage.session.set({ [cacheKey]: explanation });
-    sendMessage(tab.id, { action: 'SHOW_EXPLANATION', term: selectedText, explanation, lang });
+    const raw = await callLLM({ requestConfig, systemPrompt, userText: term });
+    console.log(`[SAP Jargon] raw LLM response (level=${level}):\n`, raw);
+
+    if (level === 1) {
+      const parsed = parseStructuredAnswer(raw);
+      console.log('[SAP Jargon] parsed:', parsed);
+      await setCached(key, parsed);
+      chrome.tabs.sendMessage(tabId, {
+        action: 'SHOW_EXPLANATION', term, lang: effectiveLang, level, ...parsed,
+      });
+    } else {
+      const explanation = raw.trim();
+      await setCached(key, { explanation });
+      chrome.tabs.sendMessage(tabId, {
+        action: 'APPEND_EXPLANATION', term, lang: effectiveLang, level, explanation,
+      });
+    }
   } catch (err) {
-    sendMessage(tab.id, { action: 'SHOW_ERROR', error: err.message });
+    chrome.tabs.sendMessage(tabId, {
+      action: 'SHOW_ERROR', term, level, error: err.message,
+    });
   }
+}
+
+// -- Wiring: context menu -----------------------------------------------------
+
+chrome.contextMenus.onClicked.addListener(async (info, tab) => {
+  if (info.menuItemId !== 'explain-sap-term' || !tab?.id) return;
+  await ensureContentScript(tab.id);
+  const term = (info.selectionText || '').trim();
+  if (!term) return;
+  const { explainLang } = await chrome.storage.sync.get('explainLang');
+  await explainTerm({ tabId: tab.id, term, lang: explainLang || 'English', level: 1 });
+});
+
+// -- Wiring: messages from content script -------------------------------------
+
+chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
+  const tabId = sender?.tab?.id;
+
+  if (msg.action === 'EXPLAIN_TERM' && tabId) {
+    // Language switch inside the popup — persist the new default lang.
+    if (msg.persistLang && msg.lang) {
+      chrome.storage.sync.set({ explainLang: msg.lang });
+    }
+    explainTerm({ tabId, term: msg.term, lang: msg.lang, level: 1 });
+    return false;
+  }
+
+  if (msg.action === 'EXPLAIN_MORE' && tabId) {
+    explainTerm({
+      tabId,
+      term:           msg.term,
+      lang:           msg.lang,
+      level:          msg.level,
+      previousAnswer: msg.previousAnswer,
+    });
+    return false;
+  }
+
+  if (msg.action === 'SAVE_CREDENTIALS' && tabId) {
+    // Save credentials, then immediately kick off the pending term explanation.
+    (async () => {
+      await chrome.storage.sync.set({
+        provider:            'hyperspace',
+        hyperspaceApiKey:    (msg.apiKey    || '').trim(),
+        hyperspaceAuthToken: (msg.authToken || '').trim(),
+      });
+      const { explainLang } = await chrome.storage.sync.get('explainLang');
+      if (msg.term) {
+        await explainTerm({
+          tabId,
+          term:  msg.term,
+          lang:  msg.lang || explainLang || 'English',
+          level: 1,
+        });
+      }
+      sendResponse({ ok: true });
+    })();
+    return true; // async response
+  }
+
+  if (msg.action === 'OPEN_OPTIONS') {
+    chrome.runtime.openOptionsPage();
+    return false;
+  }
+
+  return false;
 });
