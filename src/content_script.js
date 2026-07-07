@@ -46,8 +46,10 @@
       .replace(/`([^`]+)`/g, '<code>$1</code>')
       .replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>')
       .replace(/\*([^*]+)\*/g, '<em>$1</em>')
-      .replace(/^[ \t]*[-*] (.+)$/gm, '<li>$1</li>')
-      .replace(/(<li>[\s\S]*?<\/li>)/g, '<ul>$1</ul>')
+      .replace(/((?:^[ \t]*[-*] .+$\n?)+)/gm, (block) => {
+        const items = block.replace(/^[ \t]*[-*] (.+)$/gm, '<li>$1</li>');
+        return '<ul>' + items + '</ul>';
+      })
       .replace(/\n/g, '<br>');
   }
 

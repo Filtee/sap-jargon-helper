@@ -27,12 +27,24 @@ const FOLLOWUP_PROMPT =
 const HYPERSPACE_BASE_URL = 'http://localhost:6655/anthropic/v1';
 const HYPERSPACE_MODEL    = 'claude-sonnet-latest';
 
-chrome.runtime.onInstalled.addListener(() => {
+chrome.runtime.onInstalled.addListener(({ reason }) => {
   chrome.contextMenus.create({
     id: 'explain-sap-term',
     title: chrome.i18n.getMessage('contextMenuTitle'),
     contexts: ['selection'],
   });
+
+  if (reason === 'install') {
+    const uiLang = chrome.i18n.getUILanguage() || '';
+    const lang = uiLang.startsWith('zh') ? '中文'
+               : uiLang.startsWith('ja') ? '日本語'
+               : uiLang.startsWith('de') ? 'Deutsch'
+               : uiLang.startsWith('fr') ? 'Français'
+               : uiLang.startsWith('es') ? 'Español'
+               : uiLang.startsWith('pt') ? 'Português'
+               : 'English';
+    chrome.storage.sync.set({ explainLang: lang });
+  }
 });
 
 async function ensureContentScript(tabId) {
@@ -59,15 +71,13 @@ function resolveRequestConfig(config) {
   const provider = config.provider || 'hyperspace';
 
   if (provider === 'hyperspace') {
-    const apiKey    = (config.hyperspaceApiKey || '').trim();
     const authToken = (config.hyperspaceAuthToken || '').trim();
-    if (!apiKey || !authToken) return null;
+    if (!authToken) return null;
     return {
       provider: 'hyperspace',
       baseUrl:  (config.baseUrl || HYPERSPACE_BASE_URL).replace(/\/$/, ''),
       model:    config.model || HYPERSPACE_MODEL,
       headers: {
-        'x-api-key':          apiKey,
         'Authorization':      `Bearer ${authToken}`,
         'anthropic-version':  '2023-06-01',
         'content-type':       'application/json',

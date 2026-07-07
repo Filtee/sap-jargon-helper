@@ -74,12 +74,10 @@
 
   <!-- Hyperspace section -->
   <section id="hyperspace-section">
-    <label data-i18n="optionsHyperspaceApiKey" for="hyperspaceApiKey">Hyperspace API Key</label>
-    <input type="password" id="hyperspaceApiKey" placeholder="1e45..." autocomplete="off" />
-
-    <label data-i18n="optionsHyperspaceAuthToken" for="hyperspaceAuthToken">Hyperspace Auth Token</label>
-    <input type="password" id="hyperspaceAuthToken" placeholder="Bearer token from Hyperspace panel" autocomplete="off" />
-    <p class="field-hint">Both are visible in the Hyperspace AI Proxy panel. Base URL and model use sensible defaults; override in Advanced below.</p>
+    <label for="hyperspaceAuthToken">HAI API Key</label>
+    <input type="password" id="hyperspaceAuthToken" placeholder="从 HAI 面板复制 API Key" autocomplete="off" />
+    <p class="field-hint">从 HAI 桌面应用的面板中复制 API Key 填入此处。</p>
+    <input type="hidden" id="hyperspaceApiKey" />
   </section>
 
   <!-- Generic provider section -->
