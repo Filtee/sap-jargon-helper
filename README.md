@@ -1,69 +1,71 @@
 # SAP Jargon Helper
 
-选中 SAP 特有的术语/缩写，右键快速查解释。一个基于 LLM 的 Chrome 扩展，让你在工作流里不跳出页面就搞明白黑话。
+[中文](README.zh.md) · English
 
-## 文档索引
+Select any SAP term or acronym, right-click, and get an instant AI-powered explanation — without leaving the page.
 
-| 文档 | 内容 |
-|------|------|
-| [docs/产品构思.md](docs/产品构思.md) | 项目定位、目标用户、功能清单、多语言模式设计 |
-| [docs/技术方案.md](docs/技术方案.md) | 技术架构、数据流、LLM 调用、国际化、缓存策略 |
-| [docs/开发细节.md](docs/开发细节.md) | 目录结构、模块实现、开发路线图、发布清单 |
+## Installation
 
-## 安装与启动
+### 1. Load the extension
 
-### 1. 加载扩展
+1. Open Chrome and go to `chrome://extensions/`
+2. Enable **Developer mode** in the top-right corner
+3. Click **Load unpacked** and select the `src/` directory of this project
+4. The extension will appear in the list
 
-1. 打开 Chrome，地址栏输入 `chrome://extensions/`
-2. 右上角打开**开发者模式**
-3. 点击**加载已解压的扩展程序**，选择本项目的 `src/` 目录
-4. 扩展出现在列表中即为成功
+### 2. Configure API
 
-### 2. 配置 API
+Right-click the extension icon in the Chrome toolbar → **Options**, then choose a provider:
 
-点击 Chrome 工具栏的扩展图标右键 → **选项**，选择一个 Provider：
+| Provider | Description | Get Key |
+|----------|-------------|---------|
+| **HAI (recommended)** | SAP internal proxy, requires local HAI running | Copy API Key from HAI desktop app |
+| OpenAI | Direct OpenAI access | Create key at [platform.openai.com](https://platform.openai.com) |
+| Anthropic | Direct Anthropic access | Create key at [console.anthropic.com](https://console.anthropic.com) |
+| DeepSeek | Cost-effective, good for Chinese/English | Create key at [platform.deepseek.com](https://platform.deepseek.com) |
+| Custom | Any OpenAI-compatible endpoint | Enter Base URL and Key |
 
-| Provider | 说明 | 获取 Key |
-|----------|------|---------|
-| **HAI（推荐）** | SAP 内网代理，需本地运行 HAI | 从 HAI 桌面应用面板复制 API Key |
-| OpenAI | 直连 OpenAI | [platform.openai.com](https://platform.openai.com) 创建 Key |
-| Anthropic | 直连 Anthropic | [console.anthropic.com](https://console.anthropic.com) 创建 Key |
-| DeepSeek | 国内直连，价格低 | [platform.deepseek.com](https://platform.deepseek.com) 创建 Key |
-| Custom | 任意 OpenAI 兼容接口 | 填入 Base URL 和 Key |
+Click **Save** after entering your key.
 
-填入 Key 后点**保存**。
+## Usage
 
-## 使用方法
+### Look up a term
 
-### 查询术语
+1. Select any SAP term on any webpage (e.g. `BAdI`, `T-Code`, `GR/GI`)
+2. Right-click → **Explain this SAP term**
+3. A popup appears showing:
+   - **Full name**: expanded acronym
+   - **Local name**: translated name in your chosen language
+   - **Explanation**: 2-3 sentence plain-language summary
 
-1. 在任意网页选中一个 SAP 术语（如 `BAdI`、`T-Code`、`GR/GI`）
-2. 右键 → **解释这个 SAP 术语**
-3. 浮窗弹出，显示：
-   - **全称**：缩写的完整展开
-   - **中文名**：术语的本地化名称
-   - **解释**：2-3 句简明说明
+### Dig deeper
 
-### 追问
+Click the **More detail** button at the bottom of the popup for an extended explanation with examples and related concepts.
 
-点浮窗底部的 **更详细** 按钮，获取包含具体示例和关联概念的深度解释。
+### Nested lookup
 
-### 嵌套查询
+Select a word inside the popup's explanation text, then click the blue **Explain "xxx"** chip to open a sub-explanation panel — no need to close the current popup.
 
-在浮窗的解释文字中选中某个词，点击弹出的蓝色 **解释"xxx"** 按钮，在浮窗底部展开子查询，无需离开当前浮窗。
+### Switch language
 
-### 切换语言
+Click the 🌐 icon in the popup header to switch the explanation language (Chinese / English / 日本語 / Deutsch, etc.). The selection is saved as your new default.
 
-点浮窗右上角的 🌐 图标，选择解释语言（中文 / English / 日本語 / Deutsch 等），切换后自动重新查询并保存为默认语言。
+### Drag the popup
 
-### 拖动浮窗
+Drag the popup by its header bar to reposition it. The position is remembered across queries.
 
-拖动浮窗顶部标题栏可移动位置，松手后位置自动记忆，下次打开保持在同一位置。
+### Change settings
 
-### 修改设置
+Click the ⚙ icon in the popup, or right-click the extension icon → **Options**:
+- Provider and API Key
+- Default explanation language
+- Prompt template (advanced)
 
-点浮窗右上角的 ⚙ 图标，或右键扩展图标 → **选项**，可修改：
-- Provider 和 API Key
-- 默认解释语言
-- Prompt 模板（高级）
+## Tech stack
 
+- Chrome Extension Manifest V3
+- OpenAI-compatible API / Anthropic API
+- Chrome i18n (Chinese / English)
+- Shadow DOM style isolation
+
+No build tools required — load the unpacked extension directly for development.
