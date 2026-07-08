@@ -35,7 +35,6 @@ Click **Save** after entering your key.
 2. Right-click → **Explain this SAP term**
 3. A popup appears showing:
    - **Full name**: expanded acronym
-   - **Local name**: translated name in your chosen language
    - **Explanation**: 2-3 sentence plain-language summary
 
 ### Dig deeper
@@ -61,11 +60,14 @@ Click the ⚙ icon in the popup, or right-click the extension icon → **Options
 - Default explanation language
 - Prompt template (advanced)
 
-## Tech stack
+### Advanced configuration
 
-- Chrome Extension Manifest V3
-- OpenAI-compatible API / Anthropic API
-- Chrome i18n (Chinese / English)
-- Shadow DOM style isolation
+Click **Advanced** at the bottom of the Options page to expand:
 
-No build tools required — load the unpacked extension directly for development.
+| Field | Description |
+|-------|-------------|
+| Base URL | Override the default API endpoint, e.g. point HAI to a different port |
+| Model | Override the default model, e.g. `claude-sonnet-5`, `gpt-4o` |
+| Prompt template | Customize the system prompt sent to the LLM. Must contain `{term}` and `{lang}`. The optional `{context}` placeholder injects the page URL, title, and surrounding paragraph for better accuracy. Output must include `FULL:` / `NAME:` / `EXPLANATION:` lines. Click **Reset to default** to restore the original template. |
+| Provider (API format) | Switch between `Hyperspace`, `OpenAI-compatible`, and `Anthropic` wire formats. Only change this if you know your endpoint uses a non-default format. |
+

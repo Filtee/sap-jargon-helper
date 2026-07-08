@@ -37,6 +37,10 @@ function applyI18n() {
     const msg = chrome.i18n.getMessage(el.dataset.i18n);
     if (msg) el.textContent = msg;
   });
+  document.querySelectorAll('[data-i18n-placeholder]').forEach((el) => {
+    const msg = chrome.i18n.getMessage(el.dataset.i18nPlaceholder);
+    if (msg) el.placeholder = msg;
+  });
 }
 
 async function loadSettings() {

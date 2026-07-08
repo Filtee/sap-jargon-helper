@@ -839,9 +839,7 @@
           return row;
         };
         const fullRow = mkRow('labelFull', 'Full', full);
-        const nameRow = mkRow('labelName', 'Name', name);
         if (fullRow) names.appendChild(fullRow);
-        if (nameRow) names.appendChild(nameRow);
         content.appendChild(names);
       }
       const exp = document.createElement('div');
@@ -1099,9 +1097,9 @@
     body.className = 'popup__body';
     body.dataset.role = 'body';
 
-    const hasNames = !!(full || name);
+    const hasNames = !!full;
 
-    // Names group (full expansion + translated name) — sits at the top, tight.
+    // Names group (full expansion) — sits at the top, tight.
     if (hasNames) {
       const names = document.createElement('div');
       names.className = 'popup__names';
@@ -1115,20 +1113,6 @@
         const value = document.createElement('span');
         value.className = 'field__value';
         value.textContent = full;
-        row.appendChild(label);
-        row.appendChild(value);
-        names.appendChild(row);
-      }
-
-      if (name) {
-        const row = document.createElement('div');
-        row.className = 'field';
-        const label = document.createElement('span');
-        label.className = 'field__label';
-        label.textContent = i18n('labelName', 'Name') + ':';
-        const value = document.createElement('span');
-        value.className = 'field__value';
-        value.textContent = name;
         row.appendChild(label);
         row.appendChild(value);
         names.appendChild(row);
@@ -1304,7 +1288,7 @@
 
     const hint = document.createElement('div');
     hint.className = 'onboarding__hint';
-    hint.textContent = i18n('onboardingHint', 'Copy these two values from your Hyperspace AI panel.');
+    hint.textContent = i18n('onboardingHint', 'Copy the API Key from your HAI desktop app panel.');
     body.appendChild(hint);
 
     const mkField = (labelKey, labelFallback, type) => {
@@ -1324,8 +1308,7 @@
       return input;
     };
 
-    const keyInput   = mkField('onboardingApiKey',    'API Key',    'password');
-    const tokenInput = mkField('onboardingAuthToken', 'Auth Token', 'password');
+    const tokenInput = mkField('onboardingAuthToken', 'HAI API Key', 'password');
 
     const err = document.createElement('div');
     err.className = 'onboarding__error';
@@ -1338,10 +1321,9 @@
       : i18n('onboardingSaveExplain', 'Save & Explain');
     saveBtn.textContent = saveLabel;
     saveBtn.addEventListener('click', async () => {
-      const apiKey    = keyInput.value.trim();
       const authToken = tokenInput.value.trim();
-      if (!apiKey || !authToken) {
-        err.textContent = i18n('onboardingMissing', 'Both fields are required.');
+      if (!authToken) {
+        err.textContent = i18n('onboardingMissing', 'API Key is required.');
         return;
       }
       err.textContent = '';
@@ -1350,7 +1332,7 @@
       try {
         await chrome.runtime.sendMessage({
           action:    'SAVE_CREDENTIALS',
-          apiKey,
+          apiKey:    '',
           authToken,
           term:      state.term,
           lang:      state.lang,

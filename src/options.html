@@ -63,20 +63,20 @@
 <body>
   <h1 data-i18n="optionsTitle">SAP Jargon Helper — Settings</h1>
 
-  <label>Provider preset</label>
+  <label data-i18n="optionsProviderPreset">Provider preset</label>
   <div class="provider-presets">
     <button type="button" class="preset-btn preset-btn--primary" data-provider="hyperspace" data-i18n="presetHyperspace">Hyperspace (recommended)</button>
     <button type="button" class="preset-btn" data-provider="openai">OpenAI</button>
     <button type="button" class="preset-btn" data-provider="anthropic">Anthropic</button>
     <button type="button" class="preset-btn" data-provider="deepseek">DeepSeek</button>
-    <button type="button" class="preset-btn" data-provider="custom">Custom</button>
+    <button type="button" class="preset-btn" data-provider="custom" data-i18n="presetCustom">Custom</button>
   </div>
 
   <!-- Hyperspace section -->
   <section id="hyperspace-section">
-    <label for="hyperspaceAuthToken">HAI API Key</label>
-    <input type="password" id="hyperspaceAuthToken" placeholder="从 HAI 面板复制 API Key" autocomplete="off" />
-    <p class="field-hint">从 HAI 桌面应用的面板中复制 API Key 填入此处。</p>
+    <label data-i18n="optionsHaiApiKey" for="hyperspaceAuthToken">HAI API Key</label>
+    <input type="password" id="hyperspaceAuthToken" data-i18n-placeholder="optionsHaiApiKeyPlaceholder" placeholder="从 HAI 面板复制 API Key" autocomplete="off" />
+    <p class="field-hint" data-i18n="optionsHaiApiKeyHint">从 HAI 桌面应用的面板中复制 API Key 填入此处。</p>
     <input type="hidden" id="hyperspaceApiKey" />
   </section>
 
@@ -84,14 +84,14 @@
   <section id="generic-section" class="section--hidden">
     <label data-i18n="optionsBaseUrl" for="baseUrl">Base URL</label>
     <input type="url" id="baseUrl" placeholder="https://api.openai.com/v1" />
-    <p class="field-hint">For OpenAI: https://api.openai.com/v1 &nbsp;|&nbsp; Anthropic: https://api.anthropic.com/v1 &nbsp;|&nbsp; Or any OpenAI-compatible endpoint</p>
+    <p class="field-hint" data-i18n="optionsBaseUrlHint">For OpenAI: https://api.openai.com/v1 &nbsp;|&nbsp; Anthropic: https://api.anthropic.com/v1 &nbsp;|&nbsp; Or any OpenAI-compatible endpoint</p>
 
     <label data-i18n="optionsApiKey" for="apiKey">API Key</label>
     <input type="password" id="apiKey" placeholder="sk-..." autocomplete="off" />
 
     <label data-i18n="optionsModel" for="model">Model</label>
     <input type="text" id="model" placeholder="gpt-4o-mini" />
-    <p class="field-hint">Common: gpt-4o-mini, gpt-4o, claude-haiku-4-5-20251001, claude-sonnet-4-6, deepseek-chat</p>
+    <p class="field-hint" data-i18n="optionsModelHint">Common: gpt-4o-mini, gpt-4o, claude-haiku-4-5-20251001, deepseek-chat</p>
   </section>
 
   <label data-i18n="optionsExplainLang" for="explainLang">Explanation language</label>
@@ -109,26 +109,23 @@
     <summary data-i18n="optionsAdvanced">Advanced</summary>
 
     <!-- Override the Hyperspace defaults, or tweak the prompt for any provider. -->
-    <label data-i18n="optionsBaseUrl" for="baseUrlHs">Base URL (Hyperspace override)</label>
+    <label data-i18n="optionsBaseUrlHsOverride" for="baseUrlHs">Base URL (Hyperspace override)</label>
     <input type="url" id="baseUrlHs" placeholder="http://localhost:6655/anthropic/v1" />
 
-    <label data-i18n="optionsModel" for="modelHs">Model (Hyperspace override)</label>
+    <label data-i18n="optionsModelHsOverride" for="modelHs">Model (Hyperspace override)</label>
     <input type="text" id="modelHs" placeholder="claude-sonnet-latest" />
 
     <label data-i18n="optionsPrompt" for="promptTemplate">Prompt template</label>
     <textarea id="promptTemplate"></textarea>
     <p class="field-hint">
-      Must contain <code>{term}</code>, <code>{lang}</code> and produce
-      <code>FULL:</code> / <code>NAME:</code> / <code>EXPLANATION:</code> lines
-      (the popup parses these). Optional <code>{context}</code> injects the
-      page URL, title, and surrounding paragraph.
-      <button type="button" id="resetPrompt" style="margin-left:8px;background:none;border:1px solid #ccc;color:#555;padding:2px 8px;border-radius:4px;font-size:11px;cursor:pointer;">Reset to default</button>
+      <span data-i18n="optionsPromptHint">Must contain {term}, {lang} and produce FULL: / NAME: / EXPLANATION: lines. Optional {context} injects the page URL, title, and surrounding paragraph.</span>
+      <button type="button" id="resetPrompt" style="margin-left:8px;background:none;border:1px solid #ccc;color:#555;padding:2px 8px;border-radius:4px;font-size:11px;cursor:pointer;" data-i18n="optionsPromptReset">Reset to default</button>
     </p>
 
-    <label for="provider">Provider (API format)</label>
+    <label data-i18n="optionsProviderFormat" for="provider">Provider (API format)</label>
     <select id="provider">
       <option value="hyperspace">Hyperspace</option>
-      <option value="openai">OpenAI-compatible</option>
+      <option value="openai" data-i18n="optionsProviderOpenAI">OpenAI-compatible</option>
       <option value="anthropic">Anthropic</option>
     </select>
   </details>
