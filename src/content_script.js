@@ -488,6 +488,27 @@
     return chrome.i18n.getMessage(key) || fallback || key;
   }
 
+  const LABEL_FULL = {
+    '中文': '全称', '日本語': '正式名称', 'Deutsch': 'Vollform',
+    'Français': 'Forme complète', 'Español': 'Forma completa', 'Português': 'Forma completa',
+  };
+  function labelFull(lang) {
+    return LABEL_FULL[lang] || 'Full';
+  }
+
+  const UI_STRINGS = {
+    loading:      { '中文': '查询中...', '日本語': '検索中...', 'Deutsch': 'Lädt...', 'Français': 'Chargement...', 'Español': 'Cargando...', 'Português': 'Carregando...' },
+    moreDetail:   { '中文': '更详细', '日本語': 'もっと詳しく', 'Deutsch': 'Mehr Details', 'Français': 'Plus de détails', 'Español': 'Más detalle', 'Português': 'Mais detalhes' },
+    moreLoading:  { '中文': '正在生成更详细的解释...', '日本語': '詳細を取得中...', 'Deutsch': 'Lädt mehr Details...', 'Français': 'Chargement...', 'Español': 'Cargando más...', 'Português': 'Carregando...' },
+    explain:      { '中文': '解释', '日本語': '説明', 'Deutsch': 'Erklären', 'Français': 'Expliquer', 'Español': 'Explicar', 'Português': 'Explicar' },
+  };
+  function uiStr(key, lang) {
+    return (UI_STRINGS[key] && UI_STRINGS[key][lang]) || {
+      loading: 'Looking up...', moreDetail: 'More detail',
+      moreLoading: 'Getting more detail...', explain: 'Explain',
+    }[key];
+  }
+
   // Tear down the popup. Note: state.pinnedPos is intentionally NOT cleared
   // here — the drag position is persisted per user preference (chrome.storage
   // .local) and applies to every subsequent popup until they drag it again.
@@ -709,7 +730,7 @@
       document.body.appendChild(state.chipEl);
     }
     state.chipTerm = term;
-    state.chipEl.textContent = `🔍 ${i18n('chipExplain', 'Explain')} "${term}"`;
+    state.chipEl.textContent = `🔍 ${uiStr('explain', state.lang)} "${term}"`;
 
     // Prefer above the selection; if there's no room, drop below.
     const w = state.chipEl.offsetWidth  || 100;
@@ -814,23 +835,23 @@
 
     if (status === 'loading') {
       content.classList.add('popup__nested-body--loading');
-      content.textContent = i18n('nestedLoading', 'Looking up...');
+      content.textContent = uiStr('loading', state.lang);
     } else if (status === 'error') {
       content.classList.add('popup__nested-body--error');
       content.textContent = error || i18n('popupError', 'Error');
     } else {
       // structured result
-      const hasNames = !!(full || name);
+      const hasNames = !!full;
       if (hasNames) {
         const names = document.createElement('div');
         names.className = 'popup__names';
-        const mkRow = (labelKey, labelFallback, value) => {
+        const mkRow = (labelText, value) => {
           if (!value) return null;
           const row = document.createElement('div');
           row.className = 'field';
           const lbl = document.createElement('span');
           lbl.className = 'field__label';
-          lbl.textContent = i18n(labelKey, labelFallback) + ':';
+          lbl.textContent = labelText + ':';
           const val = document.createElement('span');
           val.className = 'field__value';
           val.textContent = value;
@@ -838,7 +859,7 @@
           row.appendChild(val);
           return row;
         };
-        const fullRow = mkRow('labelFull', 'Full', full);
+        const fullRow = mkRow(labelFull(state.lang), full);
         if (fullRow) names.appendChild(fullRow);
         content.appendChild(names);
       }
@@ -1088,7 +1109,7 @@
     const body = document.createElement('div');
     body.className = 'popup__body popup__body--loading';
     body.dataset.role = 'body';
-    body.textContent = i18n('popupLoading', 'Looking up...');
+    body.textContent = uiStr('loading', state.lang);
     wrapper.appendChild(body);
   }
 
@@ -1109,7 +1130,7 @@
         row.className = 'field';
         const label = document.createElement('span');
         label.className = 'field__label';
-        label.textContent = i18n('labelFull', 'Full') + ':';
+        label.textContent = labelFull(state.lang) + ':';
         const value = document.createElement('span');
         value.className = 'field__value';
         value.textContent = full;
@@ -1143,7 +1164,7 @@
     moreBtn.className = 'popup__btn';
     moreBtn.dataset.role = 'more';
     moreBtn.type = 'button';
-    moreBtn.textContent = '🔍 ' + i18n('popupMore', 'More detail');
+    moreBtn.textContent = '🔍 ' + uiStr('moreDetail', state.lang);
     moreBtn.addEventListener('click', () => {
       if (moreBtn.disabled) return;
       moreBtn.disabled = true;
@@ -1238,7 +1259,7 @@
     if (!state.shadow) return;
     const wrapper = state.shadow.querySelector('.popup');
     if (!wrapper) return;
-    appendFollowup(wrapper, level, i18n('popupMoreLoading', 'Getting more detail...'), true);
+    appendFollowup(wrapper, level, uiStr('moreLoading', state.lang), true);
   }
 
   function appendExplanation({ level, explanation }) {
